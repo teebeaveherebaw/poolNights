@@ -13,6 +13,28 @@
 @media(max-width:850px){.grid-setup,.live-grid{grid-template-columns:1fr}.hero{align-items:start}.metrics{grid-template-columns:repeat(2,1fr)}.shell{width:min(100% - 26px,1380px)}.top-inner{min-height:74px}.card{padding:17px}.main{padding-top:14px}.hero h1{font-size:36px}.hero-badge{display:none}.mobile-only{display:initial}}
 @media(max-width:520px){.brand-name{font-size:15px}.brand-sub{font-size:9px}.top-actions .pill{display:none}.top-actions .btn{font-size:11px;padding:8px}.hero{padding:19px 0}.hero h1{font-size:32px}.choice{min-height:76px}.format-tile{min-height:123px;padding:11px}.format-tile b{font-size:13px}.format-tile p{font-size:11px}.team-row{grid-template-columns:1fr 1fr}.team-row label{grid-column:1/-1}.team-label{grid-template-columns:1fr}.settings-row{grid-template-columns:1fr}.tabs{max-width:100%;width:100%}.tab{padding:11px 13px}.dialog{padding:19px}.score-grid{gap:8px}.metrics{gap:9px}.metric{padding:14px}.metric strong{font-size:25px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
+
+/* Game-night scheduling and break draws */
+.game-id{display:inline-flex;align-items:center;border-radius:7px;padding:4px 7px;background:#bce794;color:#15291c;font-size:11px;font-weight:900;letter-spacing:.045em;white-space:nowrap}
+.game-id.conditional{background:#846b43;color:#fff0c6}
+.game-kicker{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.game-break{display:flex;align-items:center;gap:6px;border-top:1px solid #284837;margin:0 10px 10px;padding:9px 1px 0;color:#dbebcf;font-weight:700;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.game-break strong{color:var(--gold)}
+.break-draw{border:1px solid #557956;border-radius:14px;background:linear-gradient(105deg,#274a30,#173629);padding:16px;margin:20px 0 14px}
+.break-draw .break-person{font-weight:850;font-size:21px;color:var(--accent);margin:6px 0 5px;overflow-wrap:anywhere}
+.break-draw .break-team{font-size:13px;color:var(--muted);margin-bottom:12px}
+.break-draw .btn{width:100%}
+.schedule-list{display:grid;gap:10px}
+.schedule-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:15px;padding:15px;border:1px solid var(--edge);border-radius:14px;background:#0e261e}
+.schedule-item.ready{border-color:#769f76;background:#193428}
+.schedule-item.done{opacity:.77}
+.schedule-label{font-size:12px;color:var(--muted);margin:4px 0}
+.schedule-players{font-size:14px;font-weight:800;line-height:1.45;overflow-wrap:anywhere}
+.schedule-break{font-size:12px;color:var(--gold);margin-top:7px;overflow-wrap:anywhere}
+.schedule-status{font-size:11px;color:var(--muted);font-weight:800;text-align:right}
+.schedule-item.ready .schedule-status{color:var(--accent)}
+.queue-game{font-size:12px;font-weight:900;color:var(--accent);margin-bottom:4px}
+@media(max-width:670px){.schedule-item{grid-template-columns:auto minmax(0,1fr);gap:10px}.schedule-item>div:last-child{grid-column:2;text-align:left}.schedule-item .btn{min-width:90px}.game-break{font-size:11px}}
 </style>
 </head>
 <body>
@@ -69,7 +91,7 @@ function startTournament(){const issue=validateDraft();if(issue){toast(issue);re
  if(d.format==='single'||d.format==='double'){const b=buildBracket(ids,d.format,'main');t.matches=b.matches;t.mainBracket={...b,matches:undefined};}
  else if(d.format==='robin'){t.matches=makeLeagueMatches(ids,'all');}
  else{const ng=+d.groupCount;const groups=Array.from({length:ng},(_,i)=>({id:`G${i+1}`,name:`Group ${String.fromCharCode(65+i%26)}${i>=26?Math.floor(i/26):''}`,ids:[]}));ids.forEach((id,i)=>groups[i%ng].ids.push(id));t.groups=groups;t.groupConfig={advance:+d.advance,playoffFormat:d.playoffFormat};t.matches=groups.flatMap(g=>makeLeagueMatches(g.ids,g.id));}
- state.tournament=t;state.undo=[];activeTab='overview';modalMatch=null;save();render();window.scrollTo({top:0,behavior:'smooth'});toast('Tournament created');}
+ ensureSchedule(t);ensureBreaks(t,evaluator(t));state.tournament=t;state.undo=[];activeTab='overview';modalMatch=null;save();render();window.scrollTo({top:0,behavior:'smooth'});toast('Tournament created');}
 function getMatch(t,id){return t.matches.find(m=>m.id===id)}
 function evaluator(t){const cache=new Map(),lookup=new Map(t.matches.map(m=>[m.id,m]));
  function source(s){if(!s)return {ready:true,id:null};if(s.kind==='entrant')return {ready:true,id:s.id};let e=evalMatch(s.matchId);if(e.status==='completed'||e.status==='bye'||e.status==='empty')return {ready:true,id:s.kind==='winner'?e.winner:e.loser};return {ready:false,id:null};}
@@ -105,7 +127,7 @@ function applyResult(id,winner,score){const t=state.tournament,m=getMatch(t,id),
 function clearResult(id){const t=state.tournament,m=getMatch(t,id);if(!t.results[id])return;const deps=resultDescendants(t,id).filter(x=>t.results[x]);const more=(m.stage==='RR'&&t.format==='groups'&&t.playoffBracket)?' The playoff bracket will also be removed.':'';
  if(!confirm(`Clear this result${deps.length?` and ${deps.length} dependent result${deps.length===1?'':'s'}`:''}?${more}`))return;
  snapshot();delete t.results[id];for(const d of resultDescendants(t,id))delete t.results[d];if(m.stage==='RR'&&t.format==='groups')invalidatePlayoffs(t);t.championOverride=null;closeModal();save();render();toast('Result removed');}
-function invalidatePlayoffs(t){if(!t.playoffBracket)return;for(const m of t.matches.filter(x=>x.scope==='playoff'))delete t.results[m.id];t.matches=t.matches.filter(x=>x.scope!=='playoff');t.playoffBracket=null;t.qualifiers={};}
+function invalidatePlayoffs(t){if(!t.playoffBracket)return;for(const m of t.matches.filter(x=>x.scope==='playoff'))delete t.results[m.id];t.matches=t.matches.filter(x=>x.scope!=='playoff');t.playoffBracket=null;t.qualifiers={};for(const id of Object.keys(t.breaks||{}))if(id.startsWith('playoff-'))delete t.breaks[id];}
 function undo(){if(!state.undo.length){toast('Nothing to undo');return;}const s=state.undo.pop();try{state.tournament=JSON.parse(s)}catch(e){toast('Undo failed');return;}save();closeModal();render();toast('Previous state restored')}
 function standingRows(t,ids,eva,scope){const rank=new Map(t.seedOrder.map((id,i)=>[id,i]));const rows=ids.map(id=>({id,played:0,wins:0,losses:0,for:0,against:0,scored:0,seed:rank.get(id)||0}));const byId=new Map(rows.map(r=>[r.id,r]));const hs=new Map();for(const m of t.matches){if(m.stage!=='RR'||m.scope!==scope)continue;const e=eva.get(m.id);if(e.status!=='completed')continue;const [a,b]=e.ids,ra=byId.get(a),rb=byId.get(b);if(!ra||!rb)continue;ra.played++;rb.played++;const w=byId.get(e.winner),l=byId.get(e.loser);w.wins++;l.losses++;hs.set(`${e.winner}|${e.loser}`,true);if(e.score){ra.for+=e.score[0];ra.against+=e.score[1];rb.for+=e.score[1];rb.against+=e.score[0];ra.scored++;rb.scored++;}}
  rows.sort((a,b)=>{if(a.wins!==b.wins)return b.wins-a.wins;const hA=hs.has(`${a.id}|${b.id}`),hB=hs.has(`${b.id}|${a.id}`);if(hA!==hB)return hA?-1:1;if(a.scored===a.played&&b.scored===b.played&&a.scored>0&&b.scored>0){const diffA=a.for-a.against,diffB=b.for-b.against;if(diffA!==diffB)return diffB-diffA;if(a.for!==b.for)return b.for-a.for;}return a.seed-b.seed;});
@@ -120,18 +142,100 @@ function createPlayoffs(){const t=state.tournament,eva=evaluator(t);if(!t||t.for
  // Randomize the draw while minimizing opening-round games within the same group.
  const ids=sel.flatMap(x=>x.chosen),groupOf=new Map(sel.flatMap(x=>x.chosen.map(id=>[id,x.group.id])));let best=null,min=Infinity;
  for(let attempt=0;attempt<300;attempt++){const s=shuffle(ids),placed=seededSlots(nextPower(s.length)).map(n=>s[n-1]||null);let collisions=0;for(let i=0;i<placed.length;i+=2)if(placed[i]&&placed[i+1]&&groupOf.get(placed[i])===groupOf.get(placed[i+1]))collisions++;if(collisions<min){best=s;min=collisions;if(min===0)break;}}
- const bracket=buildBracket(best,t.groupConfig.playoffFormat,'playoff');snapshot();t.matches.push(...bracket.matches);t.playoffBracket={...bracket,matches:undefined};t.qualifiers=Object.fromEntries(sel.map(x=>[x.group.id,x.chosen]));save();activeTab='bracket';render();toast('Playoff bracket created');}
+ const bracket=buildBracket(best,t.groupConfig.playoffFormat,'playoff');snapshot();t.matches.push(...bracket.matches);t.playoffBracket={...bracket,matches:undefined};t.qualifiers=Object.fromEntries(sel.map(x=>[x.group.id,x.chosen]));ensureSchedule(t);ensureBreaks(t,evaluator(t));save();activeTab='bracket';render();toast('Playoff bracket created');}
 function setQualifier(group,id,yes){const t=state.tournament,eva=evaluator(t),g=t.groups.find(g=>g.id===group);if(!g||!allGroupFinished(t,eva)||t.playoffBracket)return;const current=t.qualifiers[g.id]||standingRows(t,g.ids,eva,g.id).slice(0,t.groupConfig.advance).map(x=>x.id),next=yes?[...new Set([...current,id])]:current.filter(x=>x!==id);t.qualifiers[g.id]=next;save();render();}
 function setRobinWinner(id){const t=state.tournament,eva=evaluator(t),rows=standingRows(t,t.seedOrder,eva,'all');if(!leagueFinished(t,'all',eva)||!rows.some(r=>r.id===id&&r.wins===rows[0].wins))return;snapshot();t.championOverride=id;save();render();toast('Champion chosen');}
 function countTotalMatches(t){if(t.format==='robin'||t.format==='groups')return t.matches.filter(m=>m.stage==='RR').length;return t.participants.length-1;}
 function matchPriority(m){if(m.stage==='RR')return m.round*1000+(m.scope==='all'?0:num(m.scope.slice(1)))*10+m.index;if(m.scope==='playoff')return 10000+bracketPriority(m);return bracketPriority(m);}
 function bracketPriority(m){if(m.stage==='W')return m.round===1?0:3*m.round-4;if(m.stage==='L')return m.round%2?1+3*((m.round-1)/2):3*(m.round/2);if(m.stage==='F')return 500;return 501;}
-function readySorted(t,eva){return activeMatches(t,eva).sort((a,b)=>matchPriority(a)-matchPriority(b)||a.index-b.index);}
+// Allocate immutable "Game N" labels from a dependency-respecting, one-table plan.
+// Byes do not consume numbers; the grand-final reset gets a reserved, conditional number.
+// Playoff games are appended after the previously numbered group games.
+function ensureSchedule(t){
+ let changed=false,next=Math.max(0,...t.matches.map(m=>Number.isInteger(m.gameNo)?m.gameNo:0))+1;
+ const scopes=[...new Set(t.matches.map(m=>m.scope))];
+ for(const scope of scopes){
+  const matches=t.matches.filter(m=>m.scope===scope);
+  if(matches.every(m=>m.gameNo||m.scheduleSkip))continue;
+  if(matches[0]?.stage==='RR'){
+   const ordered=[...matches].sort((a,b)=>a.round-b.round||a.index-b.index);
+   // Interleave group games by round and matchup position, rather than running one group through to completion.
+   if(t.format==='groups'&&scope!== 'playoff'){
+    const allUnassigned=t.matches.filter(m=>m.stage==='RR'&&!m.gameNo);
+    const groupOrdered=allUnassigned.sort((a,b)=>a.round-b.round||a.index-b.index||a.scope.localeCompare(b.scope));
+    for(const m of groupOrdered){m.gameNo=next++;changed=true;}
+   }else for(const m of ordered){if(!m.gameNo){m.gameNo=next++;changed=true;}}
+   continue;
+  }
+  const sim={...t,matches,results:{}};
+  for(let i=0;i<matches.length+2;i++){
+   const eva=evaluator(sim);
+   const ready=matches.filter(m=>eva.get(m.id).status==='pending'&&m.stage!=='R')
+     .sort((a,b)=>matchPriority(a)-matchPriority(b)||a.round-b.round||a.index-b.index);
+   if(!ready.length)break;
+   const m=ready[0],e=eva.get(m.id);
+   if(!m.gameNo){m.gameNo=next++;changed=true;}
+   sim.results[m.id]={winner:e.ids[0],score:null};
+  }
+  const reset=matches.find(m=>m.stage==='R');
+  if(reset&&!reset.gameNo){reset.gameNo=next++;changed=true;}
+  for(const m of matches)if(!m.gameNo&&!m.scheduleSkip){m.scheduleSkip=true;changed=true;}
+ }
+ return changed;
+}
+function drawIndex(n){if(n<=1)return 0;if(window.crypto?.getRandomValues){const a=new Uint32Array(1);const limit=Math.floor(4294967296/n)*n;do{crypto.getRandomValues(a)}while(a[0]>=limit);return a[0]%n;}return Math.floor(Math.random()*n);}
+function breakCandidates(t,ids){return ids.flatMap(id=>{const p=t.participants.find(x=>x.id===id);return (p?.members?.length?p.members:[pName(t,id)]).map(member=>({teamId:id,member}));});}
+function breakLabel(t,draw){if(!draw)return 'Not recorded';const p=pName(t,draw.teamId);return t.mode==='doubles'?`${draw.member} (${p})`:p;}
+function chooseBreak(t,ids,previous=null){const sideIds=ids.filter(Boolean);if(sideIds.length!==2)return null;const candidates=breakCandidates(t,sideIds);const options=previous&&candidates.length>1?candidates.filter(x=>x.teamId!==previous.teamId||x.member!==previous.member):candidates;
+ // Choose teams with equal probability; for doubles choose one of that team's two players.
+ if(!previous){const teamId=sideIds[drawIndex(2)],players=candidates.filter(x=>x.teamId===teamId);return {...players[drawIndex(players.length)],ids:[...ids]};}
+ const p=options[drawIndex(options.length)];return {...p,ids:[...ids]};
+}
+function sameBreakIds(draw,ids){return draw&&Array.isArray(draw.ids)&&draw.ids[0]===ids[0]&&draw.ids[1]===ids[1];}
+function ensureBreaks(t,eva){let changed=false;t.breaks=t.breaks&&typeof t.breaks==='object'?t.breaks:{};
+ for(const m of t.matches){const e=eva.get(m.id),was=t.breaks[m.id];if(e.status==='completed'&&!was)continue; // Do not invent breakers for matches completed in an older version.
+ if(['pending','completed'].includes(e.status)){
+   if(!sameBreakIds(was,e.ids)||!breakCandidates(t,e.ids).some(x=>x.teamId===was.teamId&&x.member===was.member)){
+    t.breaks[m.id]=chooseBreak(t,e.ids);changed=true;
+   }
+  }else if(was){delete t.breaks[m.id];changed=true;}
+ }
+ return changed;
+}
+function rerollBreak(id){const t=state.tournament,e=evaluator(t).get(id);if(e.status!=='pending'){toast('Break can only be redrawn before a result is entered');return;}
+ snapshot();t.breaks[id]=chooseBreak(t,e.ids,t.breaks[id]);save();openMatch(id);
+}
+function gameLabel(m){return m?.gameNo?`Game ${m.gameNo}`:'Automatic bye';}
+function sourceMayHavePlayer(t,s,seen=new Set()){
+ if(!s)return false;
+ if(s.kind==='entrant')return Boolean(s.id);
+ if(seen.has(s.matchId))return false;
+ const m=getMatch(t,s.matchId);if(!m)return false;
+ if(m.gameNo)return true;
+ if(s.kind==='loser')return false; // A skipped game is an automatic bye; no loser is produced.
+ const path=new Set(seen);path.add(s.matchId);
+ return m.slots.some(x=>sourceMayHavePlayer(t,x,path));
+}
+function slotLabel(t,s,seen=new Set()){
+ if(!s)return 'BYE';
+ if(s.kind==='entrant')return s.id?pName(t,s.id):'BYE';
+ if(seen.has(s.matchId))return 'Awaiting player';
+ const m=getMatch(t,s.matchId);
+ if(!m)return 'Awaiting player';
+ if(m.gameNo)return `${s.kind==='loser'?'Loser':'Winner'} of Game ${m.gameNo}`;
+ if(s.kind==='loser')return 'BYE';
+ const next=new Set(seen);next.add(s.matchId);
+ const possible=m.slots.filter(x=>sourceMayHavePlayer(t,x,next));
+ return possible.length===1?slotLabel(t,possible[0],next):'Awaiting player';
+}
+
+function readySorted(t,eva){return activeMatches(t,eva).sort((a,b)=>(a.gameNo||999999)-(b.gameNo||999999)||matchPriority(a)-matchPriority(b)||a.index-b.index);}
+
 function displayRound(m){if(m.stage==='RR')return `Round ${m.round}`;if(m.stage==='W')return `Winners · Round ${m.round}`;if(m.stage==='L')return `Losers · Round ${m.round}`;if(m.stage==='F')return 'Grand final';return 'Grand final · Reset';}
 function matchCard(t,m,eva,small=false){const e=eva.get(m.id),a=e.ids[0],b=e.ids[1];if(['empty','inactive'].includes(e.status))return '';
  const isReady=e.status==='pending',isDone=e.status==='completed',active=isReady||isDone;
- const side=(id,i)=>`<div class="side ${!id?'empty':''} ${isDone&&e.winner===id?'winner':''}"><span class="name">${isDone&&e.winner===id?'<span class="crown">✦</span>':''}${id?esc(pName(t,id)):(e.status==='bye'?'BYE':'Awaiting player')}</span><span class="score">${e.score?e.score[i]:''}</span></div>`;
- return `<article class="match ${isReady?'playable':''} ${isDone?'done':''}" ${active?`data-openmatch="${esc(m.id)}" role="button" tabindex="0" aria-label="${isDone?'Edit':'Play'} ${esc(pName(t,a))} versus ${esc(pName(t,b))}"`:''}><div class="match-head"><span>${esc(displayRound(m))}</span><span class="status">${isReady?'PLAY':isDone?'FINAL':e.status==='bye'?'BYE':e.status==='locked'?'IF NEEDED':'WAITING'}</span></div><div class="match-body">${side(a,0)}${side(b,1)}</div>${isReady?'<div class="match-action">Tap to enter result →</div>':isDone?'<div class="match-action">Tap to edit result ✎</div>':''}</article>`;
+ const side=(id,i)=>`<div class="side ${!id?'empty':''} ${isDone&&e.winner===id?'winner':''}"><span class="name">${isDone&&e.winner===id?'<span class="crown">✦</span>':''}${id?esc(pName(t,id)):(e.status==='bye'?'BYE':slotLabel(t,m.slots[i]))}</span><span class="score">${e.score?e.score[i]:''}</span></div>`;
+ return `<article class="match ${isReady?'playable':''} ${isDone?'done':''}" ${active?`data-openmatch="${esc(m.id)}" role="button" tabindex="0" aria-label="${isDone?'Edit':'Play'} ${esc(pName(t,a))} versus ${esc(pName(t,b))}"`:''}><div class="match-head"><span class="game-kicker">${m.gameNo?`<span class="game-id ${m.stage==='R'?'conditional':''}">${esc(gameLabel(m))}</span>`:''}<span>${esc(displayRound(m))}</span></span><span class="status">${isReady?'PLAY':isDone?'FINAL':e.status==='bye'?'BYE':e.status==='locked'?'IF NEEDED':'WAITING'}</span></div><div class="match-body">${side(a,0)}${side(b,1)}</div>${(isReady||isDone)&&t.breaks?.[m.id]?`<div class="game-break">🎱 Break: <strong>${esc(breakLabel(t,t.breaks[m.id]))}</strong></div>`:''}${isReady?'<div class="match-action">Tap to enter result →</div>':isDone?'<div class="match-action">Tap to edit result ✎</div>':''}</article>`;
 }
 function renderSetup(){const d=state.draft,a=names();syncSitout();const odd=d.mode==='doubles'&&a.length%2===1;const available=eligibleNames();const invalid=uniqueIssue(a)||'';const eCount=d.mode==='singles'?a.length:Math.floor(a.length/2);const maxGroups=Math.floor(eCount/2);if(maxGroups>=2&&d.groupCount>maxGroups)d.groupCount=maxGroups;
  const teamContent=d.mode==='doubles'?`<section class="card"><div class="card-head"><div class="step">2</div><div><h2>Build teams</h2><div class="hint">Always two people per team. Pair them manually or shuffle at random.</div></div></div>
@@ -150,7 +254,7 @@ function renderSetup(){const d=state.draft,a=names();syncSitout();const odd=d.mo
  bindSetup();
 }
 function bindSetup(){const d=state.draft;
- $('names').addEventListener('input',e=>{d.namesText=e.target.value;save();$('entryCount').textContent=`${names().length} people entered`;});$('names').addEventListener('change',()=>{d.teams=[];syncSitout();save();render();});
+ $('names').addEventListener('input',e=>{d.namesText=e.target.value;save();$('entryCount').textContent=`${names().length} people entered`;});$('names').addEventListener('change',()=>{d.teams=[];syncSitout();save();});
  $('demoNames').onclick=()=>{if(d.namesText.trim()&&!confirm('Replace the current list with sample names?'))return;d.namesText=['Alex','Jordan','Sam','Taylor','Casey','Riley','Morgan','Drew'].join('\n');d.teams=[];save();render();};
  document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{d.mode=b.dataset.mode;syncSitout();save();render();});document.querySelectorAll('[data-format]').forEach(b=>b.onclick=()=>{d.format=b.dataset.format;save();render();});
  if($('sitout'))$('sitout').onchange=e=>{d.sitout=e.target.value;d.teams=[];save();render();};
@@ -163,21 +267,39 @@ function bindSetup(){const d=state.draft;
  $('startBtn').onclick=startTournament;
 }
 function entrantsCount(){return state.draft.mode==='singles'?names().length:Math.floor(names().length/2)}
-function renderLive(){const t=state.tournament,eva=evaluator(t),b=getActiveBracket(t),champ=t.format==='robin'?robinChampion(t,eva):championFromBracket(t,b,eva),st=progress(t,eva),ready=readySorted(t,eva),tabNames=[['overview','Dashboard'],['bracket',t.format==='robin'?'Match schedule':t.format==='groups'?'Groups & bracket':'Full bracket']];if(t.format==='robin'||t.format==='groups')tabNames.push(['standings','Standings']);
+function renderLive(){const t=state.tournament;if(ensureSchedule(t))save();const eva=evaluator(t);if(ensureBreaks(t,eva))save();const b=getActiveBracket(t),champ=t.format==='robin'?robinChampion(t,eva):championFromBracket(t,b,eva),st=progress(t,eva),ready=readySorted(t,eva),tabNames=[['overview','Dashboard'],['schedule','Game schedule'],['bracket',t.format==='robin'?'Rounds':t.format==='groups'?'Groups & bracket':'Full bracket']];if(t.format==='robin'||t.format==='groups')tabNames.push(['standings','Standings']);
  const finishedGroups=t.format==='groups'&&allGroupFinished(t,eva),groupStatus=t.format==='groups'?(t.playoffBracket?'Playoff bracket':finishedGroups?'Ready for playoffs':'Group stage'):null;
  $('root').innerHTML=`<div class="hero"><div><div class="eyebrow">Live tournament · ${esc(fmtDate())}</div><h1>${champ?'Tournament complete':esc(FORMAT_NAMES[t.format])}</h1><p>${t.participants.length} ${t.mode==='singles'?'players':'teams'} · ${t.mode==='singles'?'Singles':'Doubles'} · 1 pool table ${groupStatus?'· '+esc(groupStatus):''}</p></div><div class="hero-badge"><strong>${st.played}</strong> MATCHES PLAYED</div></div>
- <div class="tabs" role="tablist">${tabNames.map(x=>`<button role="tab" aria-selected="${activeTab===x[0]?'true':'false'}" class="tab ${activeTab===x[0]?'active':''}" data-tab="${x[0]}">${x[1]}</button>`).join('')}</div><div id="liveBody"></div><div class="footer">Saved on this device only · Tap any ready or completed match to enter or correct a result · Double elimination includes a grand-final reset when needed.</div>`;
+ <div class="tabs" role="tablist">${tabNames.map(x=>`<button role="tab" aria-selected="${activeTab===x[0]?'true':'false'}" class="tab ${activeTab===x[0]?'active':''}" data-tab="${x[0]}">${x[1]}</button>`).join('')}</div><div id="liveBody"></div><div class="footer">Saved on this device only · Game numbers are a suggested, fixed one-table playing order · Breakers are random and can be redrawn before play.</div>`;
  document.querySelectorAll('[data-tab]').forEach(x=>x.onclick=()=>{activeTab=x.dataset.tab;renderLive();});
- if(activeTab==='bracket')renderBracketView(t,eva);else if(activeTab==='standings')renderStandingsView(t,eva);else renderDashboard(t,eva,champ,st,ready);
+ if(activeTab==='schedule')renderScheduleView(t,eva);else if(activeTab==='bracket')renderBracketView(t,eva);else if(activeTab==='standings')renderStandingsView(t,eva);else renderDashboard(t,eva,champ,st,ready);
  bindLiveInteractions();
 }
 function renderDashboard(t,eva,champ,st,ready){let groupStatus='';if(t.format==='groups'&&!t.playoffBracket&&allGroupFinished(t,eva))groupStatus=`<div class="note" style="margin-bottom:15px">All group matches are finished. Open <b>Groups & bracket</b> to choose qualifiers and create the playoff bracket.</div><button class="btn primary" data-tabgo="bracket">Choose playoff qualifiers →</button>`;
  let rrFinish=t.format==='robin'&&leagueFinished(t,'all',eva),rs=rrFinish?standingRows(t,t.seedOrder,eva,'all'):null,topTie=rs?.filter(r=>r.wins===rs[0].wins)||[];
  $('liveBody').innerHTML=`<div class="metrics"><div class="metric"><label>Entrants</label><strong>${t.participants.length}</strong></div><div class="metric"><label>Completed matches</label><strong>${st.played}</strong></div><div class="metric"><label>Ready to play</label><strong>${st.ready}</strong></div><div class="metric"><label>Table available</label><strong>01</strong></div></div>
- <div class="live-grid"><div class="stack"><section class="card"><div class="section-title"><h2>🎱 On deck</h2><span class="tag">1 table</span></div>${champ?'<div class="note">Tournament finished. Results are still editable if you need to correct a match.</div>':ready.length?`<div class="hint" style="margin-bottom:13px">Matches are listed in a suggested order. Any ready match can be played next.</div>${matchCard(t,ready[0],eva)}<div class="section-title" style="margin-top:23px"><h2>Other available matches</h2><span class="subtle">${Math.max(0,ready.length-1)} ready</span></div><div class="match-list">${ready.slice(1,9).map(m=>`<div class="queue-row"><div><div class="q-name">${esc(pName(t,eva.get(m.id).ids[0]))} <span class="muted">vs</span> ${esc(pName(t,eva.get(m.id).ids[1]))}</div><div class="q-caption">${esc(displayRound(m))}</div></div><button class="btn small" data-openmatch="${esc(m.id)}">Play</button></div>`).join('')}</div>`:`<div class="empty-state">${t.format==='groups'&&!t.playoffBracket?'No active group matches. Draw the playoffs to continue.':'Waiting for earlier results to unlock the next match.'}</div>`}${groupStatus}</section>
- <section class="card"><div class="section-title"><h2>Match control</h2></div><p class="hint">Tap a match and select the winner. Scores are optional; entering both scores lets you keep rack counts.</p><div class="row"><button id="undoBtn" class="btn" ${state.undo.length?'':'disabled'}>↶ Undo last change</button><button class="btn ghost" data-tabgo="bracket">View full draw →</button></div></section></div>
+ <div class="live-grid"><div class="stack"><section class="card"><div class="section-title"><h2>🎱 On deck</h2><span class="tag">1 table</span></div>${champ?'<div class="note">Tournament finished. Results are still editable if you need to correct a match.</div>':ready.length?`<div class="hint" style="margin-bottom:13px">Games are numbered in the planned one-table order. You can play another ready game if convenient; its number stays unchanged.</div>${matchCard(t,ready[0],eva)}<div class="section-title" style="margin-top:23px"><h2>Other available matches</h2><span class="subtle">${Math.max(0,ready.length-1)} ready</span></div><div class="match-list">${ready.slice(1,9).map(m=>`<div class="queue-row"><div><div class="queue-game">${esc(gameLabel(m))}</div><div class="q-name">${esc(pName(t,eva.get(m.id).ids[0]))} <span class="muted">vs</span> ${esc(pName(t,eva.get(m.id).ids[1]))}</div><div class="q-caption">${esc(displayRound(m))} · 🎱 Break: ${esc(breakLabel(t,t.breaks[m.id]))}</div></div><button class="btn small" data-openmatch="${esc(m.id)}">Play</button></div>`).join('')}</div>`:`<div class="empty-state">${t.format==='groups'&&!t.playoffBracket?'No active group matches. Draw the playoffs to continue.':'Waiting for earlier results to unlock the next match.'}</div>`}${groupStatus}</section>
+ <section class="card"><div class="section-title"><h2>Match control</h2></div><p class="hint">Tap a game to see the randomly chosen breaker and record the winner. You can redraw the breaker before entering a result. Scores are optional.</p><div class="row"><button id="undoBtn" class="btn" ${state.undo.length?'':'disabled'}>↶ Undo last change</button><button class="btn ghost" data-tabgo="schedule">View game schedule →</button></div></section></div>
  <div class="stack">${champ?`<div class="champion"><div class="icon">🏆</div><div class="eyebrow" style="color:var(--gold);margin-top:8px">Tonight's champion</div><h2>${esc(pName(t,champ))}</h2><p>${t.mode==='doubles'?'Doubles':'Singles'} · ${esc(FORMAT_NAMES[t.format])}</p></div>`:`<div class="card"><div class="section-title"><h2>Road to the final</h2></div><div class="note">${t.format==='double'?'A player or team is eliminated after its second loss. If the losers-bracket winner wins the first grand final, a deciding reset match is required.':t.format==='single'?'Each match is win-or-go-home. Empty bracket slots become automatic byes.':t.format==='robin'?'Everyone plays everyone once. Standings determine the leader, with a manual tiebreak option if needed.':'Everyone plays within their group. You choose which participants advance to the playoff bracket.'}</div>${st.played?`<div class="progressbar"><div style="width:${Math.min(100,st.played/Math.max(1,t.format==='groups'?t.matches.filter(m=>m.stage==='RR').length:t.format==='robin'?t.matches.length:t.participants.length-1)*100)}%"></div></div><div class="hint">${st.played} results recorded</div>`:''}</div>`}
  <section class="card"><div class="section-title"><h2>Participants</h2><span class="subtle">${t.participants.length} in draw</span></div><div style="display:grid;gap:9px">${t.participants.map((p,i)=>`<div class="row between" style="border-bottom:1px solid #2a4739;padding:7px 0"><span style="font-size:13px;font-weight:700;overflow-wrap:anywhere">${esc(p.label)}</span><span style="color:var(--muted);font-size:11px">#${i+1}</span></div>`).join('')}</div></section>${rrFinish&&!champ&&topTie.length>1?`<section class="card"><h2>Resolve first-place tie</h2><p class="hint">The top record is tied. Set a champion after a tiebreak game or by house rules.</p>${topTie.map(r=>`<button class="btn" style="width:100%;margin-top:9px" data-champion="${r.id}">${esc(pName(t,r.id))}</button>`).join('')}</section>`:''}</div></div>`;
+}
+function renderScheduleView(t,eva){
+ const scheduled=t.matches.filter(m=>m.gameNo).sort((a,b)=>a.gameNo-b.gameNo);
+ const played=scheduled.filter(m=>eva.get(m.id).status==='completed').length;
+ const next=scheduled.find(m=>eva.get(m.id).status==='pending');
+ const item=m=>{const e=eva.get(m.id),isReady=e.status==='pending',isDone=e.status==='completed',conditional=m.stage==='R';
+  const status=isDone?'FINISHED':isReady?'READY TO PLAY':e.status==='inactive'?'NOT NEEDED':conditional?'IF NEEDED':'AWAITING PLAYERS';
+  const players=e.ids.filter(Boolean).length===2?`${pName(t,e.ids[0])}  vs  ${pName(t,e.ids[1])}`:
+    e.ids.map((id,i)=>id?pName(t,id):slotLabel(t,m.slots[i])).join('  vs  ');
+  return `<div class="schedule-item ${isReady?'ready':''} ${isDone?'done':''}"><div><span class="game-id ${conditional?'conditional':''}">${esc(gameLabel(m))}</span></div>
+  <div><div class="schedule-players">${esc(players)}</div><div class="schedule-label">${esc(displayRound(m))}${conditional?' · Only if needed':''}</div>${t.breaks?.[m.id]?`<div class="schedule-break">🎱 Break: ${esc(breakLabel(t,t.breaks[m.id]))}</div>`:''}</div>
+  <div><div class="schedule-status">${status}</div>${isReady||isDone?`<button class="btn small ${isReady?'primary':''}" style="margin-top:7px" data-openmatch="${esc(m.id)}">${isDone?'Edit result':'Play game'}</button>`:''}</div></div>`;
+ };
+ $('liveBody').innerHTML=`<section class="card"><div class="section-title"><h2>🎱 Game schedule</h2><span class="tag">One table</span></div>
+ <p class="hint">The game numbers indicate the planned playing sequence, accounting for brackets and byes. Numbers remain fixed even when other ready games are played out of order. Future opponents appear once qualifying games finish. The optional championship reset has its own reserved number.</p>
+ <div class="summary" style="margin:18px 0"><div class="summary-row"><span>Scheduled games</span><strong>${scheduled.length}${scheduled.some(m=>m.stage==='R')?' (includes 1 if-needed game)':''}</strong></div><div class="summary-row"><span>Completed</span><strong>${played}</strong></div><div class="summary-row"><span>Next ready</span><strong>${next?esc(gameLabel(next)):'—'}</strong></div></div>
+ <div class="schedule-list">${scheduled.map(item).join('')||'<div class="empty-state">No games scheduled.</div>'}</div>
+ ${t.format==='groups'&&!t.playoffBracket?'<p class="hint" style="margin-top:16px">Playoff game numbers will be added after group play and qualifier selection.</p>':''}</section>`;
 }
 function renderBracketRounds(t,br,eva){let col=(rounds,prefix)=>`<div class="bracket-scroll"><div class="bracket-lane">${rounds.map((ids,i)=>`<div class="round-col"><div class="round-head">${prefix} · Round ${i+1}<small>${ids.length} match${ids.length===1?'':'es'} slot${ids.length===1?'':'s'}</small></div><div class="round-matches">${ids.map(id=>matchCard(t,getMatch(t,id),eva)).filter(Boolean).join('')||'<div class="empty-state">Automatic byes</div>'}</div></div>`).join('')}</div></div>`;
  let html=`<div class="bracket-area"><h3>Winners bracket</h3><div class="bracket-panel">${col(br.roundsW,'Winners')}</div></div>`;
@@ -204,23 +326,23 @@ function bindLiveInteractions(){document.querySelectorAll('[data-openmatch]').fo
  document.querySelectorAll('[data-qualgroup]').forEach(el=>el.onchange=()=>setQualifier(el.dataset.qualgroup,el.dataset.qualid,el.checked));
  document.querySelectorAll('[data-champion]').forEach(el=>el.onclick=()=>setRobinWinner(el.dataset.champion));if($('buildPlayoffs'))$('buildPlayoffs').onclick=createPlayoffs;if($('undoBtn'))$('undoBtn').onclick=undo;
 }
-function openMatch(id){const t=state.tournament,eva=evaluator(t),e=eva.get(id);if(!['pending','completed'].includes(e.status))return;modalMatch=id;const m=getMatch(t,id),result=t.results[id];$('modalRoot').innerHTML=`<div class="overlay" id="dialogOverlay"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle"><button class="close" id="closeDialog" aria-label="Close">×</button><div class="eyebrow">${esc(displayRound(m))}</div><h2 id="dlgTitle">${result?'Edit match result':'Record match result'}</h2><div class="hint">Enter scores if you want, or leave them blank and tap the winner.</div>
+function openMatch(id){const t=state.tournament,eva=evaluator(t),e=eva.get(id);if(!['pending','completed'].includes(e.status))return;modalMatch=id;const m=getMatch(t,id),result=t.results[id];$('modalRoot').innerHTML=`<div class="overlay" id="dialogOverlay"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle"><button class="close" id="closeDialog" aria-label="Close">×</button><div class="eyebrow">${esc(gameLabel(m))} · ${esc(displayRound(m))}</div><h2 id="dlgTitle">${result?'Edit match result':'Record match result'}</h2><div class="hint">The breaker was drawn at random. Enter scores if you want, or leave them blank and tap the winner.</div><div class="break-draw"><div class="field-label">🎱 Opening break</div><div class="break-person">${esc(breakLabel(t,t.breaks?.[id]))}</div><div class="break-team">${t.mode==='doubles'?'A team and one of its two players were drawn at random.':'One of the two players was drawn at random.'}</div>${!result?`<button class="btn" id="rerollBreak" type="button">🎲 Draw again</button>`:'<div class="hint">Break assignment locked after the game is scored.</div>'}</div>
  <div class="score-grid"><div><div class="contestant">${esc(pName(t,e.ids[0]))}</div><label class="field-label" for="scoreA" style="margin-top:12px">Score (optional)</label><input id="scoreA" class="field" type="number" min="0" step="1" inputmode="numeric" placeholder="—" value="${result?.score?result.score[0]:''}"></div><div><div class="contestant">${esc(pName(t,e.ids[1]))}</div><label class="field-label" for="scoreB" style="margin-top:12px">Score (optional)</label><input id="scoreB" class="field" type="number" min="0" step="1" inputmode="numeric" placeholder="—" value="${result?.score?result.score[1]:''}"></div></div>
  <div class="versus">SELECT TONIGHT'S WINNER</div><button class="btn primary win-btn large" data-pick="${esc(e.ids[0])}"><span>🏆 ${esc(pName(t,e.ids[0]))}</span><span>WIN →</span></button><button class="btn primary win-btn large" data-pick="${esc(e.ids[1])}"><span>🏆 ${esc(pName(t,e.ids[1]))}</span><span>WIN →</span></button><div class="modal-error" id="modalError" role="alert"></div>
  <div class="row between" style="margin-top:13px"><button class="btn ghost" id="cancelDialog">Cancel</button>${result?'<button class="btn danger" id="clearMatch">Clear result / undo</button>':''}</div></section></div>`;
- $('closeDialog').onclick=closeModal;$('cancelDialog').onclick=closeModal;$('dialogOverlay').onclick=ev=>{if(ev.target.id==='dialogOverlay')closeModal();};
+ $('closeDialog').onclick=closeModal;$('cancelDialog').onclick=closeModal;if($('rerollBreak'))$('rerollBreak').onclick=()=>rerollBreak(id);$('dialogOverlay').onclick=ev=>{if(ev.target.id==='dialogOverlay')closeModal();};
  document.querySelectorAll('[data-pick]').forEach(btn=>btn.onclick=()=>{const a=$('scoreA').value.trim(),b=$('scoreB').value.trim(),err=$('modalError');let score=null;if(!!a!==!!b){err.textContent='Enter both scores, or leave both blank.';return;}if(a!==''&&b!==''){const x=Number(a),y=Number(b);if(!Number.isSafeInteger(x)||!Number.isSafeInteger(y)||x<0||y<0||x===y){err.textContent='Scores must be different, nonnegative whole numbers.';return;}score=[x,y];const scoreWinner=x>y?e.ids[0]:e.ids[1];if(scoreWinner!==btn.dataset.pick){err.textContent='The selected winner must have the higher score.';return;}}applyResult(id,btn.dataset.pick,score);});
  if($('clearMatch'))$('clearMatch').onclick=()=>clearResult(id);
 }
 function closeModal(){modalMatch=null;$('modalRoot').innerHTML=''}
-function render(){if(state.tournament){if(!['overview','bracket','standings'].includes(activeTab))activeTab='overview';renderLive();}else renderSetup();}
+function render(){if(state.tournament){if(!['overview','schedule','bracket','standings'].includes(activeTab))activeTab='overview';renderLive();}else renderSetup();}
 function newBracket(){if(state.tournament&&!confirm('Start a new bracket? The current tournament results will be cleared. Player names and settings will be kept. Export first if you want a backup.'))return;state.tournament=null;state.undo=[];state.draft.teams=[];activeTab='overview';closeModal();save();render();window.scrollTo({top:0,behavior:'smooth'});}
 function exportFile(){const data={app:'break-and-run-v1',savedAt:new Date().toISOString(),draft:state.draft,tournament:state.tournament};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='break-and-run-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Tournament exported');}
 function importFile(file){if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const data=JSON.parse(reader.result);if(data.app!=='break-and-run-v1'||!data.draft||typeof data.draft.namesText!=='string'||(data.tournament&&(!Array.isArray(data.tournament.matches)||!Array.isArray(data.tournament.participants)||!data.tournament.results)))throw Error('Not a Break & Run export');if(!confirm('Import this file? The current tournament will be replaced.'))return;state={draft:{...defaultDraft(),...data.draft},tournament:data.tournament||null,undo:[]};save();activeTab='overview';closeModal();render();toast('Tournament imported');}catch(e){alert('Could not import this file. '+e.message);}};reader.readAsText(file);}
 $('newBtn').onclick=newBracket;$('exportBtn').onclick=exportFile;$('importBtn').onclick=()=>$('importFile').click();$('importFile').onchange=e=>{importFile(e.target.files[0]);e.target.value='';};document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modalMatch)closeModal();});
 load();render();
 // Testing interface (not displayed in the app).
-window.__poolTest={buildBracket,evaluator,makeLeagueMatches,makeCircleRounds,seededSlots,nextPower,standingRows,championFromBracket};
+window.__poolTest={buildBracket,evaluator,makeLeagueMatches,makeCircleRounds,seededSlots,nextPower,standingRows,championFromBracket,ensureSchedule,ensureBreaks,readySorted,gameLabel};
 })();
 </script>
 </body>
